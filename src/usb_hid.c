@@ -219,7 +219,7 @@ static __xdata uint8_t setup_pkt[8];
  * 12: page 3 bFrameIndex 12..14 = 640x360, 384x216, 320x240 (small sizes after stock's 11)
  * 14: page 3 bFrameIndex 15 = 2560x1440
  * 15: first-copy search (HID_CFG_FIRST_COPY) */
-#define HID_STATUS_PROTO_VER    15u
+#define HID_STATUS_PROTO_VER    16u
 #define HID_STATUS_NUM_PAGES    17u
 
 /*

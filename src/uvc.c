@@ -49,7 +49,8 @@
  * then the small sizes stock lacks (ambilight grabbers want a small picture at full rate,
  * and Pi 3 / Zero 2 W hosts are USB 2.0 only; all fit High-Speed YUY2 at 60 fps):
  *  12 640x360   13 384x216   14 320x240
- * and 15 2560x1440 (MJPEG at both speeds, YUY2 at SuperSpeed only: 221 MB/s at 30 fps).
+ * then 15 2560x1440 (MJPEG at both speeds, YUY2 at SuperSpeed only: 221 MB/s at 30 fps)
+ * and 16 3840x1080 (SuperSpeed YUY2 at 30 or 15 fps).
  * Every size is a whole number of 16x8 MJPEG MCUs (480x270 isn't: 270 / 8 = 33.75).
  * The rate lists are the only per-speed difference. Any listed interval is honoured (see
  * video_compute_matched_timing), so the first (fastest) rate is the default.
@@ -58,13 +59,16 @@
 
 #define UVC_FRAMES_NUM 14u   /* + 2560x1440 (15) where listed */
 
-/* Frame sizes for bFrameIndex 1..15: width / 16, height / 8 */
-static const __code uint8_t frame_size[15][2] = {
+#define UVC_WIDE_FRAME_INDEX (UVC_FRAMES_NUM + 2u)
+
+/* Frame sizes for bFrameIndex 1..16: width / 16, height / 8 */
+static const __code uint8_t frame_size[UVC_WIDE_FRAME_INDEX][2] = {
     {1920u / 16u, 1080u / 8u}, {1600u / 16u, 1200u / 8u}, {1360u / 16u, 768u / 8u},
     {1280u / 16u, 1024u / 8u}, {1280u / 16u,  960u / 8u}, {1280u / 16u, 720u / 8u},
     {1024u / 16u,  768u / 8u}, { 800u / 16u,  600u / 8u}, { 720u / 16u, 576u / 8u},
     { 720u / 16u,  480u / 8u}, { 640u / 16u,  480u / 8u}, { 640u / 16u, 360u / 8u},
-    { 384u / 16u,  216u / 8u}, { 320u / 16u,  240u / 8u}, {2560u / 16u, 1440u / 8u}
+    { 384u / 16u,  216u / 8u}, { 320u / 16u,  240u / 8u}, {2560u / 16u, 1440u / 8u},
+    {3840u / 16u, 1080u / 8u}
 };
 
 /*
@@ -88,6 +92,7 @@ static const __code uint8_t frame_size[15][2] = {
 #define RL_HS30 27u
 #define RL_HS50 31u
 #define RL_HS60 36u
+#define RL_WIDE 41u
 static const __code uint8_t rate_lists[] = {
     5, 60, 50, 30, 20, 10,          /* RL_5R */
     4, 30, 25, 20, 15,              /* RL_1440 */
@@ -97,7 +102,8 @@ static const __code uint8_t rate_lists[] = {
     2, 20, 10,                      /* RL_HS20 */
     3, 30, 20, 10,                  /* RL_HS30 */
     4, 50, 25, 20, 10,              /* RL_HS50 */
-    4, 60, 30, 20, 10               /* RL_HS60 */
+    4, 60, 30, 20, 10,              /* RL_HS60 */
+    2, 30, 15                       /* RL_WIDE */
 };
 /* High-Speed YUY2, bFrameIndex 1..14 (no 2560x1440: 221 MB/s at 30 fps) */
 static const __code uint8_t hs_yuy2_rates[UVC_FRAMES_NUM] = {
@@ -119,7 +125,7 @@ static const __code uint8_t hs_yuy2_rates[UVC_FRAMES_NUM] = {
 
 /* VS class-specific totals (wTotalLength of VS_INPUT_HEADER): header, YUY2 format + frames
  * + colour, MJPEG format + frames + colour */
-#define UVC_VS_SS_TOTAL (15u + 27u + 690u + 6u + 11u + 686u + 6u)  /* 1441 */
+#define UVC_VS_SS_TOTAL (15u + 27u + 690u + UVC_WIDE_FRAME_DESC_LEN + 6u + 11u + 686u + 6u)
 #define UVC_VS_HS_TOTAL (15u + 27u + 540u + 6u + 11u + 686u + 6u)  /* 1291 */
 
 #define UAC_COMMON_AC_AND_AS_HEAD \
@@ -203,8 +209,11 @@ static __xdata uint32_t fr_px;
 
 static uint8_t uvc_frame(uint8_t fmt, uint8_t fidx) {
     uint8_t i = (uint8_t)(fidx - 1u);
-    if ((uint8_t)(fmt - 1u) >= 2u || i >= UVC_FRAMES_NUM + 1u) return 0u;
-    if (fmt == 1u && !usb_hid_is_superspeed()) {
+    if ((uint8_t)(fmt - 1u) >= 2u || i >= UVC_WIDE_FRAME_INDEX) return 0u;
+    if (fidx == UVC_WIDE_FRAME_INDEX) {
+        if (fmt != 1u || !usb_hid_is_superspeed()) return 0u;
+        fr_rl = RL_WIDE;
+    } else if (fmt == 1u && !usb_hid_is_superspeed()) {
         if (i == UVC_FRAMES_NUM) return 0u;
         fr_rl = hs_yuy2_rates[i];
     } else if (i == UVC_FRAMES_NUM) {
@@ -225,7 +234,7 @@ static uint32_t fr_ival(uint8_t k) {
 
 /* VS_FRAME_UNCOMPRESSED (sub 0x05) / VS_FRAME_MJPEG (sub 0x07) for each listed size */
 static void put_frames(uint8_t fmt, uint8_t sub) {
-    for (uint8_t idx = 1u; idx <= UVC_FRAMES_NUM + 1u; idx++) {
+    for (uint8_t idx = 1u; idx <= UVC_WIDE_FRAME_INDEX; idx++) {
         uint8_t n;
         if (!uvc_frame(fmt, idx)) continue;
         n = rate_lists[fr_rl];
@@ -256,7 +265,7 @@ void uvc_put_config(void) {
     ep0_put_bytes(cfg_vc, sizeof(cfg_vc));
     ep0_put16(ss ? UVC_VS_SS_TOTAL : UVC_VS_HS_TOTAL);
     ep0_put_bytes(cfg_vs_head, sizeof(cfg_vs_head));
-    ep0_put(ss ? UVC_FRAMES_NUM + 1u : UVC_FRAMES_NUM);
+    ep0_put(ss ? UVC_WIDE_FRAME_INDEX : UVC_FRAMES_NUM);
     ep0_put_bytes(cfg_yuy2_tail, sizeof(cfg_yuy2_tail));
     put_frames(1u, 0x05u);
     ep0_put_bytes(cfg_mjpeg, sizeof(cfg_mjpeg));

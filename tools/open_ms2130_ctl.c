@@ -371,15 +371,15 @@ static const char *cs_desc(const status_t *s) {
 }
 
 static void frame_dims(const status_t *s, unsigned *w, unsigned *h) {
-    /* protocol >= 9: stock's 11 sizes (>= 12: then 640x360, 384x216, 320x240; >= 14: 2560x1440);
-     * before: 1080p, 720p, 1024x768, 640x480 */
-    static const unsigned short sz9[15][2] = {
+    /* Protocol 9 has stock's 11 sizes; 12 adds three small modes, 14 adds 2560x1440,
+     * and 16 adds 3840x1080. Before protocol 9: 1080p, 720p, 1024x768, 640x480. */
+    static const unsigned short sz9[16][2] = {
         {1920, 1080}, {1600, 1200}, {1360, 768}, {1280, 1024}, {1280, 960}, {1280, 720},
         {1024, 768}, {800, 600}, {720, 576}, {720, 480}, {640, 480},
-        {640, 360}, {384, 216}, {320, 240}, {2560, 1440}};
+        {640, 360}, {384, 216}, {320, 240}, {2560, 1440}, {3840, 1080}};
     static const unsigned short sz8[4][2] = {{1920, 1080}, {1280, 720}, {1024, 768}, {640, 480}};
     unsigned i = s->frame_idx ? s->frame_idx - 1u : 0u;
-    unsigned n = s->proto >= 14 ? 15u : s->proto >= 12 ? 14u : 11u;
+    unsigned n = s->proto >= 16 ? 16u : s->proto >= 14 ? 15u : s->proto >= 12 ? 14u : 11u;
     if (s->proto >= 9) { if (i >= n) i = 0; *w = sz9[i][0]; *h = sz9[i][1]; }
     else               { if (i >= 4) i = 0;  *w = sz8[i][0]; *h = sz8[i][1]; }
 }
@@ -392,7 +392,7 @@ static double tmds_mhz(const status_t *s) { return s->clk_raw * 375.0 / 64.0 / 1
 
 typedef struct {
     int valid;        /* live hardware stream with known timing */
-    double out_fps;   /* actual output cadence from the timing generator */
+    double out_fps;   /* cadence estimated from the programmed timing totals */
     double frame;     /* average image bytes per frame (UVC bytesused) */
     double peak;      /* peak image bytes per frame */
     double mbps;      /* video MB/s on the bus incl. UVC headers */
@@ -485,7 +485,7 @@ static void print_status(const status_t *s) {
     }
     bw_t b = bandwidth(s);
     if (b.valid) {
-        printf("Bandwidth  : %.1f MB/s video (%.1f%% of %s), output %.3f fps\n", b.mbps,
+        printf("Bandwidth  : %.1f MB/s video (%.1f%% of %s), timing estimate %.3f fps\n", b.mbps,
                100.0 * b.mbps / b.link_mbps, (s->flags & 0x20) ? "SuperSpeed" : "High-Speed bulk max",
                b.out_fps);
         if (s->fmt_idx == 2)
@@ -919,7 +919,7 @@ static int edid_cmd(int argc, char **argv, int argi) {
 /* Commands that need no device */
 static int edid_offline_cmd(int argc, char **argv, int argi) {
     if (argi < argc && strcmp(argv[argi], "presets") == 0) {
-        printf("default    firmware built-in: 640x480 .. 1080p60, 720p120, 1440p60, 4K30\n");
+        printf("default    firmware built-in: 3840x1080 at 30 Hz preferred; 1080p60, 720p120, 1440p60, 4K30\n");
         for (size_t i = 0; i < NUM_PRESETS; i++) printf("%-10s %s\n", presets[i].name, presets[i].desc);
         return 0;
     }
