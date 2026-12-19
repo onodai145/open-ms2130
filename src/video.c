@@ -654,12 +654,13 @@ static uint8_t video_big_fast_base(void) {
     return 1u;
 }
 
-/* The 3840x1080 mode can use 160 MHz at 30 Hz with the tested 160 MHz HDMI
- * timing. Keep the 120 MHz path for faster inputs or unmeasured input timing. */
+/* The wide output can use the faster SDRAM read for the native HDMI mode
+ * and for smaller inputs up to 1080p. Keep the slower read for other large
+ * inputs and whenever the input clock is unknown or above the fast limit. */
 static uint8_t video_wide_fast_input(void) {
     uint16_t raw = hdmirx_get_pixclk_raw();
-    if (!raw || raw > vid_dbg_big_fast_raw) return 0u;
-    return hdmirx_get_input_size(&match_h, &match_v) && match_h == 3840u && match_v == 1080u;
+    if (!raw || raw > vid_dbg_big_fast_raw || !hdmirx_get_input_size(&match_h, &match_v)) return 0u;
+    return (match_h <= 1920u && match_v <= 1080u) || (match_h == 3840u && match_v == 1080u);
 }
 
 /*
@@ -741,19 +742,18 @@ static void video_compute_matched_timing(uint16_t width, uint16_t height, uint8_
             /* Always n whole input periods (unlocked, 47 % of the frames tore: 30 fps from
              * 50 Hz), the nearest to the request but at least the read-out time: 30 fps
              * from 50 or 75 Hz runs at 25 */
-            match_num = (uint32_t)(height + 24u) * match_htot;
-            if (wide_30 && match_n == 1u && match_f006 > 2u
-                && match_tmp < match_num * ((uint32_t)match_f006 + 1uL) / 20uL
-                && video_wide_fast_input()) {
-                /* Choose the 160 MHz clock before computing the minimum frame
-                 * period, so a 30 Hz input can be read once per input frame. */
-                match_f006 = 2u;
-            }
-            match_num = match_num * ((uint32_t)match_f006 + 1uL) / 20uL;     /* read-out time */
             if (!match_n) {
                 match_tmp = match_tin;                  /* nearest whole number of periods */
                 while (match_tmp + (match_tin >> 1) < match_treq) match_tmp += match_tin;
             }
+            match_num = (uint32_t)(height + 24u) * match_htot;
+            /* Use 160 MHz only if it fits the selected period without skipping
+             * an extra input frame (e.g. every second frame of a 60 Hz input). */
+            if (wide_30 && match_f006 > 2u
+                && match_tmp < match_num * ((uint32_t)match_f006 + 1uL) / 20uL
+                && match_tmp >= match_num * 3uL / 20uL
+                && video_wide_fast_input()) match_f006 = 2u;
+            match_num = match_num * ((uint32_t)match_f006 + 1uL) / 20uL;     /* read-out time */
             while (match_tmp < match_num) match_tmp += match_tin;
             match_n = (uint8_t)(match_tmp / match_tin);
             match_tout = match_tmp;

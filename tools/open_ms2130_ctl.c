@@ -601,6 +601,7 @@ typedef struct {
 } timing_t;
 
 /* CEA-861 / VESA timings */
+static const timing_t T_3840X1080P30 = { 160000, 3840, 1008, 120, 384, 1080, 22, 3, 10, 0, 1 }; /* 29.9485 Hz CVT */
 static const timing_t T_1440P30 = { 120750, 2560, 160, 48, 32, 1440, 41, 3, 5, 1, 0 }; /* CVT-RB, built-in DTD #5 */
 static const timing_t T_1080P60 = { 148500, 1920, 280, 88, 44, 1080, 45, 4, 5, 1, 1 };
 static const timing_t T_720P60  = {  74250, 1280, 370, 110, 40, 720, 30, 5, 5, 1, 1 };
@@ -638,6 +639,10 @@ static const preset_t presets[] = {
       "OMS 1440p30", 7, 600, 340, 0x20, 0x00, { STD_UNUSED },
       { &T_1440P30, NULL }, 24, 60, 30, 45, 13,
       { 1 }, 1, 0, 33, 0 },
+    { "3840x1080", "3840x1080 at 29.95 Hz preferred, with 1080p60 and 640x480 fallbacks",
+      "OMS 3840x1080", 8, 600, 169, 0x20, 0x00, { STD_UNUSED },
+      { &T_3840X1080P30, NULL }, 24, 65, 30, 70, 17,
+      { 16, 1 }, 2, 0, 33, 0 },
     { "720p120", "720p120 preferred (high-frame-rate capture), 720p60 fallback, nothing larger",
       "OMS 720p120", 4, 600, 340, 0x20, 0x00, { STD_UNUSED },
       { &T_720P120, &T_720P60 }, 48, 121, 30, 95, 15,
@@ -714,7 +719,7 @@ static void build_preset(const preset_t *pr, uint8_t e[256]) {
     e[126] = 1;
 
     x[0] = 0x02; x[1] = 0x03;
-    x[3] = 0xF0 | 0x01;            /* underscan, basic audio, YCbCr 4:4:4 + 4:2:2, 1 native DTD */
+    x[3] = 0xF0;                   /* underscan, basic audio, YCbCr 4:4:4 + 4:2:2, no CTA DTDs */
     p = x + 4;
     *p++ = (uint8_t)(0x40 | pr->nvics);                       /* Video Data Block */
     for (int i = 0; i < pr->nvics; i++)
@@ -919,7 +924,7 @@ static int edid_cmd(int argc, char **argv, int argi) {
 /* Commands that need no device */
 static int edid_offline_cmd(int argc, char **argv, int argi) {
     if (argi < argc && strcmp(argv[argi], "presets") == 0) {
-        printf("default    firmware built-in: 3840x1080 at 30 Hz preferred; 1080p60, 720p120, 1440p60, 4K30\n");
+        printf("default    firmware built-in EDID (use 'edid get' to read the active EDID)\n");
         for (size_t i = 0; i < NUM_PRESETS; i++) printf("%-10s %s\n", presets[i].name, presets[i].desc);
         return 0;
     }
