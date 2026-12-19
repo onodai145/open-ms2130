@@ -654,6 +654,15 @@ static uint8_t video_big_fast_base(void) {
     return 1u;
 }
 
+/* The wide output can use the faster SDRAM read for the native HDMI mode
+ * and for smaller inputs up to 1080p. Keep the slower read for other large
+ * inputs and whenever the input clock is unknown or above the fast limit. */
+static uint8_t video_wide_fast_input(void) {
+    uint16_t raw = hdmirx_get_pixclk_raw();
+    if (!raw || raw > vid_dbg_big_fast_raw || !hdmirx_get_input_size(&match_h, &match_v)) return 0u;
+    return (match_h <= 1920u && match_v <= 1080u) || (match_h == 3840u && match_v == 1080u);
+}
+
 /*
  * Output frame period, pixel clock divider (0xF006) and even htot x vtot.
  *
@@ -679,13 +688,13 @@ static uint8_t video_big_fast_base(void) {
 #pragma nogcse /* needs too much internal RAM with it, see Makefile */
 static void video_compute_matched_timing(uint16_t width, uint16_t height, uint8_t is_120hz) {
     uint8_t div;
+    uint8_t wide_30 = (width == 3840u && height == 1080u && cur_ival == UVC_IVAL_30FPS);
 
     match_tin  = hdmirx_get_frame_ticks();
     match_treq = (cur_ival * 12uL) / 5uL;            /* 100 ns -> 24 MHz ticks */
-    /* Not for 2560 wide with low latency: video_big_fast_base() also depends on the input's pixel clock
-     * and size and on the USB speed (a 225 MHz input after a 200 MHz one with the same frame period
-     * was read at 160 MHz, 97 % wrong pixels; found by columna1). No search there, so it is short */
-    if (!(width == 2560u && frc_low_latency)
+    /* The faster wide modes also depend on the input size and pixel clock,
+     * which can change without a change in frame period. */
+    if (!wide_30 && !(width == 2560u && frc_low_latency)
         && width == match_cache_w && height == match_cache_h && is_120hz == match_cache_120
         && frc_low_latency == match_cache_low
         && match_tin == match_cache_tin && match_treq == match_cache_treq) {
@@ -733,12 +742,18 @@ static void video_compute_matched_timing(uint16_t width, uint16_t height, uint8_
             /* Always n whole input periods (unlocked, 47 % of the frames tore: 30 fps from
              * 50 Hz), the nearest to the request but at least the read-out time: 30 fps
              * from 50 or 75 Hz runs at 25 */
-            match_num = (uint32_t)(height + 24u) * match_htot;
-            match_num = match_num * ((uint32_t)match_f006 + 1uL) / 20uL;     /* read-out time */
             if (!match_n) {
                 match_tmp = match_tin;                  /* nearest whole number of periods */
                 while (match_tmp + (match_tin >> 1) < match_treq) match_tmp += match_tin;
             }
+            match_num = (uint32_t)(height + 24u) * match_htot;
+            /* Use 160 MHz only if it fits the selected period without skipping
+             * an extra input frame (e.g. every second frame of a 60 Hz input). */
+            if (wide_30 && match_f006 > 2u
+                && match_tmp < match_num * ((uint32_t)match_f006 + 1uL) / 20uL
+                && match_tmp >= match_num * 3uL / 20uL
+                && video_wide_fast_input()) match_f006 = 2u;
+            match_num = match_num * ((uint32_t)match_f006 + 1uL) / 20uL;     /* read-out time */
             while (match_tmp < match_num) match_tmp += match_tin;
             match_n = (uint8_t)(match_tmp / match_tin);
             match_tout = match_tmp;
@@ -1894,7 +1909,8 @@ static void video_frc_apply_buffers(void) {
  * buffer (64 events, ~12 per ms), which stopped USB until the next replug */
 static void video_big_clock(void) {
     match_cache_w = 0u;  /* Invalidate cached timing after a live clock change */
-    if (!video_streaming) return;
+    /* The 3840x1080 read clock is selected by the frame timing, not the latency setting. */
+    if (!video_streaming || cur_out_w == 3840u) return;
     match_f006 = video_big_fast_base() ? 2u : vid_dbg_big_div;
     if (match_f006 == cur_f006) return;
     /* 16 bits: 4095 lines x 4 */

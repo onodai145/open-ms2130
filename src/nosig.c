@@ -16,7 +16,8 @@
  *   0x0000 .. 0x640B : BUF_BG5    (12 B hdr + 5 background rows, 2560 wide)
  *   0x6410 .. 0xA30F : 7 text chunks (12 B hdr + up to 1146 px), stride 0x0900
  *   0xA310 .. 0xAF0F : 4 indicator chunks (12 B hdr + up to 378 px), stride 0x0300
- * (~200 payloads of 5 rows per frame: the per-payload CPU time sets the frame rate)
+ * At 3840 wide, use 3 background rows and the same glyph size as at 2560 to stay
+ * within the background area and the text/indicator strides.
  */
 #define NOSIG_BUF_BG4        0x0000u
 #define NOSIG_ROW_STRIDE     0x0F10u
@@ -109,6 +110,7 @@ static void fill_solid_words(uint16_t addr, uint16_t word_cnt, uint32_t yuyv) {
 /* Glyph pixel size for a frame width: even (whole YUYV words), 12 at 1920, 4 at <= 800 */
 static uint8_t nosig_scale(uint16_t width) {
     uint8_t scale = (uint8_t)((width / 160u) & (uint16_t)~1u);
+    if (scale > 16u) return 16u;
     return (scale < 4u) ? 4u : scale;
 }
 
@@ -130,7 +132,7 @@ static void nosig_render_sram(uint16_t width) {
     uint16_t ind_x0    = ((width - ind_tot_w) >> 1) & (uint16_t)~1u;
 
     ns_wide = (width > 1920u) ? 1u : 0u;
-    ns_bg_rows = ns_wide ? 5u : 4u;
+    ns_bg_rows = ns_wide ? (width > 2560u ? 3u : 5u) : 4u;
     ns_trx0 = ns_wide ? text_x0 : 0u;
     ns_trw  = ns_wide ? text_w : width;
     ns_irx0 = ns_wide ? ind_x0 : 0u;
@@ -140,7 +142,7 @@ static void nosig_render_sram(uint16_t width) {
     ns_ind_base   = ns_wide ? NOSIG_WIDE_IND_BASE : NOSIG_BUF_IND_BASE;
     ns_ind_stride = ns_wide ? NOSIG_WIDE_IND_STRIDE : NOSIG_ROW_STRIDE;
 
-    /* 1. Fill BUF_BG4 (4 solid dark-slate rows; 5 when wide) */
+    /* 1. Fill BUF_BG4 with enough solid rows for one background payload. */
     write_uvc_hdr(NOSIG_BUF_BG4, 0x80u);
     for (uint8_t r = 0; r < ns_bg_rows; r++) {
         uint16_t dst = (uint16_t)(NOSIG_BUF_BG4 + 12u + (uint16_t)r * (width << 1));

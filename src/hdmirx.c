@@ -18,7 +18,7 @@
  *   - Preferred DTD: 1920x1080 @ 60 Hz (148.50 MHz)
  *   - Second DTD:    2560x1440 @ 60 Hz CVT-RB (241.50 MHz)
  *   - Extension DTDs: 1280x720 @ 120 Hz (148.50 MHz), 3840x2160 @ 30 Hz (297.00 MHz),
- *                     2560x1440 @ 30 Hz CVT-RB (120.75 MHz)
+ *                     2560x1440 @ 30 Hz CVT-RB (120.75 MHz), 3840x1080 @ 29.95 Hz CVT (160.00 MHz)
  *   - Standard/Est:  720x400 @ 70 Hz (VGA text), 640x480, 800x600, 1024x768, 1280x720, 1280x800, 1280x1024, 1440x900, 1600x900
  *   - CEA-861 VICs:  16* (1080p60), 4 (720p60), 47 (720p120), 31 (1080p50), 19 (720p50),
  *                    34 (1080p30), 32 (1080p24), 2/3 (480p60), 17 (576p50), 1 (640x480p60),
@@ -74,9 +74,11 @@ static const __code uint8_t open_ms2130_edid[256] = {
     /* DTD #5: 2560x1440 @ 30 Hz CVT-RB (120.75 MHz, 2720x1481: DTD #2 at half the clock) */
     0x2B, 0x2F, 0x00, 0xA0, 0xA0, 0xA0, 0x29, 0x50,
     0x30, 0x20, 0x35, 0x00, 0x58, 0x54, 0x21, 0x00, 0x00, 0x1A,
-    /* Padding to 127 bytes (29 bytes) + checksum */
-    0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,
-    0,0,0,0,0,0,0,0,0,0,0,0,0,
+    /* DTD #6: 3840x1080 @ 29.95 Hz CVT (160.00 MHz, 4848x1102) */
+    0x80, 0x3E, 0x00, 0xF0, 0xF3, 0x38, 0x16, 0x40,
+    0x78, 0x80, 0x3A, 0x10, 0x58, 0xA9, 0x20, 0x00, 0x00, 0x1C,
+    /* Padding to 127 bytes (11 bytes) + checksum */
+    0,0,0,0,0,0,0,0,0,0,0,
     0x00  /* Checksum placeholder (computed on upload) */
 };
 
